@@ -25,3 +25,11 @@ Thumbs.db
 .idea/
 .vscode/
 *.log
+*.iml
+.gradle/
+local.properties
+build/
+captures/
+.externalNativeBuild
+.cxx
+__pycache__/
