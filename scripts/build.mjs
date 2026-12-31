@@ -59,6 +59,42 @@ function run(cmd, args, opts = {}) {
   if (r.status !== 0) fail(`Command failed (exit ${r.status}): ${cmd}`);
 }
 
+/** Gradle 8.2.1 requires Java 17-21. Select Java 17 first so newer local JDKs cannot break builds. */
+function configureJava() {
+  const candidates = [
+    process.env.JAVA_HOME,
+    '/usr/lib/jvm/java-17-openjdk-amd64',
+    '/usr/lib/jvm/java-21-openjdk-amd64',
+  ].filter(Boolean);
+
+  const sdkCandidates = process.env.SDKMAN_DIR
+    ? fs.existsSync(path.join(process.env.SDKMAN_DIR, 'candidates', 'java'))
+      ? fs.readdirSync(path.join(process.env.SDKMAN_DIR, 'candidates', 'java'), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => path.join(process.env.SDKMAN_DIR, 'candidates', 'java', entry.name))
+      : []
+    : [];
+  candidates.push(...sdkCandidates);
+
+  for (const javaHome of [...new Set(candidates)]) {
+    const java = path.join(javaHome, 'bin', 'java');
+    if (!fs.existsSync(java)) continue;
+    const result = spawnSync(java, ['-version'], { encoding: 'utf8' });
+    const versionText = `${result.stdout || ''}${result.stderr || ''}`;
+    const match = versionText.match(/(?:version\s+|openjdk version \")(?:1\.)?(\d+)/);
+    if (!match) continue;
+    const major = Number(match[1]);
+    if (major !== 17 && major !== 21) continue;
+
+    process.env.JAVA_HOME = javaHome;
+    process.env.PATH = `${path.join(javaHome, 'bin')}${path.delimiter}${process.env.PATH || ''}`;
+    log(`Java: ${versionText.split('\n')[0].replace(/\r$/, '')} (${javaHome})`);
+    return;
+  }
+
+  fail('Gradle 8.2.1 requires Java 17 or Java 21. Install JDK 17 and set JAVA_HOME to it.');
+}
+
 /** A file name given by CONFIG_FILE / ICON_FILE must sit directly inside CONFIG_DIR (no sub-folders, no ..). */
 function inConfigDir(name, label) {
   const p = path.resolve(CONFIG_DIR, name);
@@ -506,6 +542,7 @@ export async function main() {
   log(`  config   : ${CONFIG_DIR}`);
   log(`  output   : ${OUT_DIR}`);
 
+  configureJava();
   loadEnvFile(path.join(ROOT, '.env'));
   const secrets = takeSecrets();
 
